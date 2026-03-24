@@ -165,19 +165,20 @@ def register_IND(to_be_registered):
     
     # Once the input is checked for entries that have already been registered in 
     # openbis, new objects can be registered:
-    for RN,CR,MUSEUM_ID, ALT_ID, UCM_ID, Notes, SPECIES in to_be_registered:   
-                new_registration = o.new_object(
-                    type       = 'INDIVIDUAL',
-                    space      = 'MATERIALS',
-                    experiment = '/MATERIALS/INDIVIDUALS/INDIVIDUALS_ALL',
-                    props      = {'ringnumber' : RN,
-                                  'color_ring' : CR, 
-                                   'museum_id' : MUSEUM_ID,
-                                    'ucm_id' : UCM_ID,
-                                     'species': SPECIES,
-                                      'alt_id': ALT_ID }
-                )
-                new_registration.save()
+    for RN,CR,MUSEUM_ID, ALT_ID, UCM_ID, Notes, SPECIES, ID_across in to_be_registered:   
+                print(RN, ID_across)
+                #new_registration = o.new_object(
+                #    type       = 'INDIVIDUAL',
+                #    space      = 'MATERIALS',
+                #    experiment = '/MATERIALS/INDIVIDUALS/INDIVIDUALS_ALL',
+                #    props      = {'ringnumber' : RN,
+                #                  'color_ring' : CR, 
+                #                   'museum_id' : MUSEUM_ID,
+                #                    'ucm_id' : UCM_ID,
+                #                     'species': SPECIES,
+                #                      'alt_id': ALT_ID }
+                #)
+                #new_registration.save()
 
 # Function to find the correct IND entries to be assigned and register OBS entries
 def register_OBS(data, input_csv):
@@ -244,7 +245,8 @@ def register_OBS(data, input_csv):
                                   'region' : REGION,
                                   'country' : COUNTRY,
                                   'latitude' : LATITUDE,
-                                  'longitude' : LONGITUDE} 
+                                  'longitude' : LONGITUDE,
+                                  'notes' : Notes} 
                 )
                 new_registration.save()
 
