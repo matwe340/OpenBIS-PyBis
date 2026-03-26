@@ -349,7 +349,7 @@ if __name__ == '__main__':
     parser.add_argument('-H', '--host', type=str, default='ifv-openbis01.ifv-vogelwarte.intern', help='OpenBIS host (default: localhost)')
     parser.add_argument('--species', type=str, default=None, help='Species to export (default: All)')
     parser.add_argument('--input_csv', type=str, default=None, help='Input file name. csv format required, header needs to contain (in that order): RINGNUMBER,COLOR_RING,MUSEUM_ID,UCM_ID,ALT_ID,Notes,SPECIES,DATE,LOCATION,REGION,COUNTRY,LATITUDE,LONGITUDE')
-    parser.add_argument('--net_to_coordinates_csv', type=str, default=None, help='File name of csv that convertes net numbers to decimal coordinates. csv format required, header needs to contain (in that order): NET, LATITUDE, LONGITUDE')
+    parser.add_argument('--net_to_coordinates_csv', type=str, default="", help='File name of csv that convertes net numbers to decimal coordinates. csv format required, header needs to contain (in that order): NET, LATITUDE, LONGITUDE')
     
     args = parser.parse_args()
         
@@ -362,7 +362,7 @@ if __name__ == '__main__':
     
     o.login(args.username, password, save_token=True)
 
-    if args.net_to_coordinates_csv !="":
+    if args.net_to_coordinates_csv:
          reference = get_reference(args.net_to_coordinates_csv)
    # data = get_data(o, args.species, args.tables.upper().split(','))
     input_csv = get_input(args.input_csv) # ask why I can't use `args.input_csv` directly here
