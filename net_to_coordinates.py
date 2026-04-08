@@ -29,7 +29,8 @@ def get_reference(reference_name):
     return reference
 
 query = get_query('wold_obs_update.csv')
-reference = get_reference('temp.csv')
+query = get_query('input_test.csv')
+reference = get_reference('all_nets.csv')
 
 print(reference)
 #for i, row in query.iterrows():
@@ -37,8 +38,12 @@ print(reference)
 #    query.loc[i, 'LONGITUDE'] = reference.loc[reference['NET']== row['NET'], 'LONGITUDE'].iloc[0]
 
 for i, row in query.iterrows():
+    #query.loc[i, 'LATITUDE'] = reference.loc[reference['NET']== row['NET'], 'LATITUDE'].iloc[0]
+    print(query.loc[i, 'NET'])
     query.loc[i, 'LATITUDE'] = reference.loc[reference['NET']== row['NET'], 'LATITUDE'].iloc[0]
     query.loc[i, 'LONGITUDE'] = reference.loc[reference['NET']== row['NET'], 'LONGITUDE'].iloc[0]
 
+
+
 print(query)
-#query.to_csv('test.csv', index=False)
+query.to_csv('test.csv', index=False)
