@@ -170,9 +170,10 @@ def register_IND(data, input_csv):
                     print('UCM_ID already registered', row)
                 else:
                     IND_to_be_registered.add(tuple(row.to_list()))
-
+    
     # Once the input is checked for entries that have already been registered in 
     # openbis, new objects can be registered:
+    print(IND_to_be_registered)
     for RN,CR,MUSEUM_ID, ALT_ID, UCM_ID, Notes, SPECIES,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_, ID_across in IND_to_be_registered:   
                 new_registration = o.new_object(
                     type       = 'INDIVIDUAL',
@@ -198,6 +199,7 @@ def register_OBS(data, input_csv):
     
     OBS_to_be_registered = set()
     input_csv['observation_ID'] = ''
+    print(input_csv)
 
     for i, row in input_csv.iterrows():
         matching_obs = ((OBS_data['DATE'] == row['DATE']) & 
@@ -214,7 +216,7 @@ def register_OBS(data, input_csv):
             input_csv.loc[i, 'observation_ID'] = OBS_data.loc[matching_obs, 'observation_ID'].iloc[0]
         else:
             print('register OBS')
-            if row['LATITUDE'] == '':
+            if row['LATITUDE'] == '' and row['COUNTRY'] == '':
                 time.sleep(2) 
                 print(row['UCM_ID'])
                 location = row['LOCATION']
@@ -223,13 +225,13 @@ def register_OBS(data, input_csv):
                 print(location)
                 LATITUDE = str(location.latitude)
                 LONGITUDE = str(location.longitude)
+                print(row['parent'])
                 OBS_to_be_registered.add((row['RINGNUMBER'], row['COLOR_RING'], row['MUSEUM_ID'], row['ALT_ID'], row['UCM_ID'], row['Notes'], row['SPECIES'], row['DATE'],row['LOCATION'],row['REGION'],row['COUNTRY'],LATITUDE, LONGITUDE, row['ID_across'], row['parent'], '', i))
             else:
                 OBS_to_be_registered.add(tuple(row.to_list() + [i]))
     
     #return OBS_to_be_registered
     print('start registering')
-    print(OBS_to_be_registered)
     for RN,CR,MUSEUM_ID, UCM_ID, ALT_ID, Notes, SPECIES, DATE, YEAR, MONTH, NET, LONGITUDE, LATITUDE, COUNTRY, REGION, LOCATION, PERMIT, BLOOD_TAKEN, PHOTO_TAKEN, RINGER, RECORDER, SUPERVISOR ,_,_,_,_, ID_across, parent, _, row_input_csv in OBS_to_be_registered: 
                 if YEAR !="":
                      YEAR = int(YEAR)
@@ -303,28 +305,25 @@ def register_SAMPLE(data, input_csv):
 
 #def register_PHENOTYPE(data, input_csv):
 #    
-#    sample_data = get_data(o, None, ["PHENOTYPE"])
-#    sample_data = sample_data.dropna(subset=["sample_ID"])
+#    phenotype_data = get_data(o, None, ["PHENOTYPE"])
+#    phenotype_data = phenotype_data.dropna(subset=["phenotype_ID"])
 #    
-#    samples_to_be_registered = set() 
+#    phenotypes_to_be_registered = set() 
 #
 #    for i, row in input_csv.iterrows():
-#        if row['PHENOTYPE_LABEL'] != "":
-#            matching_sample = ((sample_data['DATE'] == row['DATE']) & 
-#                (sample_data['observation_ID'] == row['observation_ID']) & 
-#                (sample_data['PHENOTYPE_LABEL'] == row['PHENOTYPE_LABEL']) & 
-#                (sample_data['PHENOTYPE_TYPE'] == row['PHENOTYPE_TYPE']) &
-#                (sample_data['PHENOTYPE_MEDIUM'] == row['PHENOTYPE_MEDIUM']))
-#            if matching_sample.any():
+#        if row['WING_LENGTH'] != "":
+#            matching_phenotype = ((phenotype_data['WING_LENGTH'] == row['WING_LENGTH']) & 
+#                (phenotype_data['phenotype_ID'] == row['phenotype_ID'])) 
+#            if matching_phenotype.any():
 #                print('PHENOTYPE already_registered', row)
-#                input_csv.loc[i, 'sample_ID'] = sample_data.loc[matching_sample, 'sample_ID'].iloc[0]
+#                input_csv.loc[i, 'phenotype_ID'] = phenotype_data.loc[matching_phenotype, 'phenotype_ID'].iloc[0]
 #            else:
 #                print('register PHENOTYPE')
-#                samples_to_be_registered.add(tuple(row.to_list() + [i]))
+#                phenotypes_to_be_registered.add(tuple(row.to_list() + [i]))
 #    
 #    print('start registering')
 #    print(samples_to_be_registered)
-#    for RN,CR,MUSEUM_ID, UCM_ID, ALT_ID, Notes, SPECIES, DATE,NET, LONGITUDE, LATITUDE, COUNTRY, REGION, LOCATION, PERMIT, BLOOD_TAKEN, PHOTO_TAKEN, RINGER, RECORDER, SUPERVISOR,  PHENOTYPE_LABEL, PHENOTYPE_TYPE, PHENOTYPE_MEDIUM, MAX_TEMP, ID_across, individual_ID, observation_ID,  row_input_csv in samples_to_be_registered: 
+#    for RN,CR,MUSEUM_ID, UCM_ID, ALT_ID, Notes, SPECIES, DATE,NET, LONGITUDE, LATITUDE, COUNTRY, REGION, LOCATION, PERMIT, BLOOD_TAKEN, PHOTO_TAKEN, RINGER, RECORDER, SUPERVISOR,  SAMPLE_LABEL, SAMPLE_TYPE, SAMPLE_MEDIUM, MAX_TEMP, ID_across, individual_ID, observation_ID,  row_input_csv in samples_to_be_registered: 
 #                new_registration = o.new_object(
 #                    type       = 'PHENOTYPE',
 #                    space      = 'MATERIALS',
@@ -337,7 +336,7 @@ def register_SAMPLE(data, input_csv):
 #                                  } 
 #                )
 #                new_registration.save()
-
+#
 
 
 
