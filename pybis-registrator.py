@@ -112,7 +112,8 @@ def get_data(o: Openbis, species: "str | list[str]", tables: "list[str]"):
 # this particular case only the INDIVIDUAL entries
 data = get_data(o, None, ["INDIVIDUAL"])
 
-# Next add the variable 'ID_across' to this data frame, which is a concatenation of several of the properties
+# Next add the variable 'ID_across' to this data frame, which is a concatenation of several of the properties. This is
+# important for the cases where there is no ring number available.
 data['ID_across'] = data.apply(lambda x: "_".join([x["COLOR_RING"],x["MUSEUM_ID"],x["ALT_ID"],x["UCM_ID"]]), 1)
 
 # Read the csv file that contains the entries that need to be newly registered. 'dtype = str()' makes
@@ -136,16 +137,16 @@ for i, row in input.iterrows():
             to_be_registered.add(tuple(row.to_list()))
     else:
         if row['ID_across'] in data['ID_across'].values:
-            print('ACHTUNG', row)
+            print('ID across already present', row)
         else:
             if row['COLOR_RING'] and row['COLOR_RING'] in data['COLOR_RING'].values:
-                print('ACHTUNG', row)
+                print('color ring already present', row)
             elif row['MUSEUM_ID'] and  row['MUSEUM_ID'] in data['MUSEUM_ID'].values:
-                print('ACHTUNG', row)
+                print('museum ID already present', row)
             elif row['ALT_ID'] and row['ALT_ID'] in data['ALT_ID'].values:
-                print('ACHTUNG', row)
+                print('ALT ID already present', row)
             elif row['UCM_ID'] and row['UCM_ID'] in data['UCM_ID'].values:
-                print('ACHTUNG', row)
+                print('UCM ID already present', row)
             else:
                 to_be_registered.add(tuple(row.to_list()))
                 

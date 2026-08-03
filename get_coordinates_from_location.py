@@ -174,7 +174,7 @@ def register_IND(data, input_csv):
     # Once the input is checked for entries that have already been registered in 
     # openbis, new objects can be registered:
     print(IND_to_be_registered)
-    for RN,CR,MUSEUM_ID, ALT_ID, UCM_ID, Notes, SPECIES,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_, ID_across in IND_to_be_registered:   
+    for RN,CR,MUSEUM_ID, ALT_ID, UCM_ID, Notes, SPECIES,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_, ID_across in IND_to_be_registered:   
                 new_registration = o.new_object(
                     type       = 'INDIVIDUAL',
                     space      = 'MATERIALS',
@@ -202,6 +202,7 @@ def register_OBS(data, input_csv):
     print(input_csv)
 
     for i, row in input_csv.iterrows():
+        print(row)
         matching_obs = ((OBS_data['DATE'] == row['DATE']) & 
             (OBS_data['YEAR'] == row['YEAR']) & 
             (OBS_data['MONTH'] == row['MONTH']) & 
@@ -216,7 +217,8 @@ def register_OBS(data, input_csv):
             input_csv.loc[i, 'observation_ID'] = OBS_data.loc[matching_obs, 'observation_ID'].iloc[0]
         else:
             print('register OBS')
-            if row['LATITUDE'] == '' and row['COUNTRY'] == '':
+            #if row['LATITUDE'] == '' and row['COUNTRY'] == '':
+            if row['LATITUDE'] == '':
                 time.sleep(2) 
                 print(row['UCM_ID'])
                 location = row['LOCATION']
@@ -366,7 +368,6 @@ if __name__ == '__main__':
    # data = get_data(o, args.species, args.tables.upper().split(','))
     input_csv = get_input(args.input_csv) # ask why I can't use `args.input_csv` directly here
     #input_csv = get_input('sample_registration_test.csv') # ask why I can't use `args.input_csv` directly here
-    reference = get_reference('georgia_net_reference.csv')
 
     # First load the database and export all IND entries.
     o = Openbis(args.host, verify_certificates=False)
