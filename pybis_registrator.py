@@ -147,45 +147,51 @@ def register_IND(data, input_csv):
     # there's a ring number present (ideal case, as it is uniquely identifiable) and if
     # not, whether any of the other properties appear already among the registered individuals.
     # If that is the case, a warning is given. 
-    print('before csv loop')
     for i, row in input_csv.iterrows():
         if row['RINGNUMBER']:
             if row['RINGNUMBER'] not in data['RINGNUMBER'].values:
-                #items_per_row=list(row) 
-                #items_to_register=items_per_row[0:7]
-                #items_to_register.append(items_per_row[26])
-                #IND_to_be_registered.add(tuple(items_to_register))
-                IND_to_be_registered.add((row['RINGNUMBER'], row['COLOR_RING'], row['MUSEUM_ID'], row['ALT_ID'], row['UCM_ID'], row['Notes'], row['SPECIES'], row['ID_across']))
+                IND_to_be_registered.add((row['RINGNUMBER'], row['COLOR_RING'], row['MUSEUM_ID'], row['ALT_ID'], row['UCM_ID'], row['Notes'], row['SPECIES'], row['ID_across'])) 
             else:
-                print('Ring number already registered', row)
+                print('-------------------------------------------------------------')
+                print(' Ring number already registered: ')
+                print(row['RINGNUMBER'])
+                print('-------------------------------------------------------------')
                 input_csv.loc[input_csv['RINGNUMBER']==row['RINGNUMBER'], 'individual_ID'] = data.loc[data['RINGNUMBER']== row['RINGNUMBER'], 'individual_ID'].iloc[0]
 
         else:
             if row['ID_across'] in data['ID_across'].values:
-                print('ID across already registered', row)
+                print('-------------------------------------------------------------')
+                print(' ID across already registered: ')
+                print(row['ID_across'])
+                print('-------------------------------------------------------------')
                 input_csv.loc[input_csv['ID_across']==row['ID_across'], 'individual_ID'] = data.loc[data['ID_across']== row['ID_across'], 'individual_ID'].iloc[0]
             else:
                 if row['COLOR_RING'] and row['COLOR_RING'] in data['COLOR_RING'].values:
-                    print('CR already registered', row)
+                    print('CR already registered', row['COLOR_RING'])
                 elif row['MUSEUM_ID'] and  row['MUSEUM_ID'] in data['MUSEUM_ID'].values:
-                    print('Museum_ID already registered', row)
+                    print('Museum_ID already registered', row['MUSEUM_ID'])
                 elif row['ALT_ID'] and row['ALT_ID'] in data['ALT_ID'].values:
-                    print('ALT_ID already registered', row)
+                    print('ALT_ID already registered', row['ALT_ID'])
                 elif row['UCM_ID'] and row['UCM_ID'] in data['UCM_ID'].values:
-                    print('UCM_ID already registered', row)
+                    print('UCM_ID already registered', row['UCM_ID'])
                 else:
-                    #items_per_row=list(row) 
-                    #items_to_register=items_per_row[0:7]
-                    #items_to_register.append(items_per_row[26])
-                    #IND_to_be_registered.add(tuple(items_to_register))
                     IND_to_be_registered.add((row['RINGNUMBER'], row['COLOR_RING'], row['MUSEUM_ID'], row['ALT_ID'], row['UCM_ID'], row['Notes'], row['SPECIES'], row['ID_across']))
 
-                
-                    #IND_to_be_registered.add(tuple(row.to_list()['RINGNUMBER', ]))
     
     # Once the input is checked for entries that have already been registered in 
-    # openbis, new objects can be registered:
-    print(IND_to_be_registered)
+    # openbis, new objects can be registeredu:
+    if len(IND_to_be_registered) != 0:
+        print('-------------------------------------------------------------')
+        print(' This is the set of individuals that will be registered: ')
+        print(IND_to_be_registered)
+        print(' IND registration starts here: ')
+        print('-------------------------------------------------------------')
+    else:
+        pass
+        print('-------------------------------------------------------------')
+        print(' Nothing to be registered: ')
+
+
     for RN,CR,MUSEUM_ID, ALT_ID, UCM_ID, Notes, SPECIES, ID_across in IND_to_be_registered:   
                 new_registration = o.new_object(
                     type       = 'INDIVIDUAL',
@@ -210,51 +216,45 @@ def register_OBS(data, input_csv):
     OBS_data = OBS_data.dropna(subset=["observation_ID"]) 
     
     OBS_to_be_registered = set()
-    input_csv['observation_ID'] = ''
-    print(input_csv)
-    print('--------------------------START OBS stuff-------------------------------')
+    input_csv['observation_ID'] = '' # add a column to the input csv that denotes OBS ID
+
     for i, row in input_csv.iterrows():
-        print(row)
         matching_obs = ((OBS_data['DATE'] == row['DATE']) & 
             (OBS_data['YEAR'] == row['YEAR']) & 
             (OBS_data['MONTH'] == row['MONTH']) & 
             (OBS_data['individual_ID'] == row['individual_ID']) & 
             (OBS_data['LOCATION'] == row['LOCATION']) & 
             (OBS_data['REGION'] == row['REGION']) & 
-            #(OBS_data['LONGITUDE'] == row['LONGITUDE']) & # lat/long can't be used as a condition here as they might already be generated further down! 
-            #(OBS_data['LATITUDE'] == row['LATITUDE']) & 
             (OBS_data['COUNTRY'] == row['COUNTRY']))
         if matching_obs.any():
-            print('---------------------------OBS already_registered--------------------', row)
+            print(' OBS already registered: ')
             input_csv.loc[i, 'observation_ID'] = OBS_data.loc[matching_obs, 'observation_ID'].iloc[0]
         else:
-            print('-------------------- new OBS registration --------------------')
-            #if row['LATITUDE'] == '' and row['COUNTRY'] == '':
-            if row['LATITUDE'] == '':
+            print(' new OBS registration: ')
+            if row['LATITUDE'] == '': # if decimal LAT/LONG coordinates are missing, use the geopy package to derive from location info
                 time.sleep(2) 
-                print(row['UCM_ID'])
                 location = row['LOCATION']
                 location = location + ',' + row['REGION'] + ',' + row['COUNTRY']
                 location = geolocator.geocode(location)
-                print(location)
                 LATITUDE = str(location.latitude)
                 LONGITUDE = str(location.longitude)
                 row['parent']=row['individual_ID']
-                print(row)
-                #OBS_to_be_registered.add((row['DATE'],row['YEAR'], row['MONTH'], row['NET'], row['LOCATION'],row['REGION'],row['COUNTRY'], row['PERMIT'], row['BLOOD_TAKEN'], row['PHOTO_TAKEN'], row['RINGER'], row['RECORDER'], row['SUPERVISOR'], LATITUDE, LONGITUDE, row['ID_across'], row['parent'], '', ''))
                 OBS_to_be_registered.add((row['DATE'],row['YEAR'], row['MONTH'], row['NET'], row['LOCATION'],row['REGION'],row['COUNTRY'], row['PERMIT'], row['BLOOD_TAKEN'], row['PHOTO_TAKEN'], row['RINGER'], row['RECORDER'], row['SUPERVISOR'], LATITUDE, LONGITUDE, row['ID_across'], row['parent'], '', i))
             else:
-                #OBS_to_be_registered.add(tuple(row.to_list() + [i]))
-                #OBS_to_be_registered.add(tuple(row.to_list()))
                 row['parent']=row['individual_ID']
-                #OBS_to_be_registered.add((row['DATE'],row['LOCATION'],row['REGION'],row['COUNTRY'],row['LATITUDE'], row['LONGITUDE'], row['ID_across'], row['parent'], ''))
-                #OBS_to_be_registered.add((row['DATE'],row['YEAR'], row['MONTH'], row['NET'], row['LOCATION'],row['REGION'],row['COUNTRY'], row['PERMIT'], row['BLOOD_TAKEN'], row['PHOTO_TAKEN'], row['RINGER'], row['RECORDER'], row['SUPERVISOR'], row['LATITUDE'], row['LONGITUDE'], row['ID_across'], row['parent'], '', ''))
                 OBS_to_be_registered.add((row['DATE'],row['YEAR'], row['MONTH'], row['NET'], row['LOCATION'],row['REGION'],row['COUNTRY'], row['PERMIT'], row['BLOOD_TAKEN'], row['PHOTO_TAKEN'], row['RINGER'], row['RECORDER'], row['SUPERVISOR'], row['LATITUDE'], row['LONGITUDE'], row['ID_across'], row['parent'], '', i))
+    if len(OBS_to_be_registered) != 0:
+        print('-------------------------------------------------------------')
+        print(' This is the set of new OBS entries to be registered: ')
+        print(OBS_to_be_registered)
+        print(' Start registering OBS ')
+        print('-------------------------------------------------------------')
+    else:
+        pass
+        print('-------------------------------------------------------------')
+        print(' Nothing to be registered ')
 
-    print('-------------------------------check how the set looks like --------------------------')
-    print(OBS_to_be_registered)
-    print('start registering')
-    #for DATE, YEAR, MONTH, NET, LONGITUDE, LATITUDE, COUNTRY, REGION, LOCATION, PERMIT, BLOOD_TAKEN, PHOTO_TAKEN, RINGER, RECORDER, SUPERVISOR , ID_across, parent, _,  row_input_csv in OBS_to_be_registered: 
+
     for DATE, YEAR, MONTH, NET, LOCATION, REGION, COUNTRY, PERMIT, BLOOD_TAKEN, PHOTO_TAKEN, RINGER, RECORDER, SUPERVISOR, LATITUDE, LONGITUDE  , ID_across, parent, _,  row_input_csv in OBS_to_be_registered: 
                 if YEAR !="":
                      YEAR = int(YEAR)
@@ -283,21 +283,17 @@ def register_OBS(data, input_csv):
                 )
                 new_registration.save()
                 input_csv.loc[row_input_csv, 'observation_ID'] = new_registration.identifier
-                print('----------------- How many rows are in the input_csv?')
-                print(row_input_csv)
 
 # Function to register new samples and link them with the correct OBS IDs as parents
 
 def register_SAMPLE(data, input_csv):
-    print('-------------------------- SAMPLE REG STARTS HERE ---------------------------')
+
     sample_data = get_data(o, None, ["SAMPLE"])
     sample_data = sample_data.dropna(subset=["sample_ID"])
     
     samples_to_be_registered = set()
-    print('-------------------- This is the input csv:------------------')
 
     for i, row in input_csv.iterrows():
-        print(row)
         if row['SAMPLE_LABEL'] != "":
             matching_sample = ((sample_data['DATE'] == row['DATE']) & 
                 (sample_data['YEAR'] == row['YEAR']) & 
@@ -307,21 +303,17 @@ def register_SAMPLE(data, input_csv):
                 (sample_data['SAMPLE_TYPE'] == row['SAMPLE_TYPE']) &
                 (sample_data['SAMPLE_MEDIUM'] == row['SAMPLE_MEDIUM']))
             if matching_sample.any():
-                print('SAMPLE already_registered', row)
+                print(' SAMPLE already registered ')
                 input_csv.loc[i, 'sample_ID'] = sample_data.loc[matching_sample, 'sample_ID'].iloc[0]
             else:
-                print('register SAMPLE')
+                print(' register SAMPLE ')
                 samples_to_be_registered.add(tuple(row.to_list() + [i]))
-                print(row.to_list())
-                #row['parent']=row['observation_ID']
-                #samples_to_be_registered.add((row['DATE'],row['YEAR'], row['MONTH'], row['NET'], row['LOCATION'],row['REGION'],row['COUNTRY'], row['PERMIT'], row['BLOOD_TAKEN'], row['PHOTO_TAKEN'], row['RINGER'], row['RECORDER'], row['SUPERVISOR'], row['LATITUDE'], row['LONGITUDE'], row['ID_across'], row['parent'], row['SAMPLE_LABEL'],row['SAMPLE_TYPE'],row['SAMPLE_MEDIUM'], '', ''))
     
-    print('start registering')
-    print(samples_to_be_registered)
-    print('------------------')
-    # print(row_input_csv)
+    print('-------------------------------------------------------------')
+    print(' SAMPLE registration starts here ')
+    print('-------------------------------------------------------------')
+
     for RN,CR,MUSEUM_ID, UCM_ID, ALT_ID, Notes, SPECIES, DATE,YEAR,MONTH,NET, LONGITUDE, LATITUDE, COUNTRY, REGION, LOCATION, PERMIT, BLOOD_TAKEN, PHOTO_TAKEN, RINGER, RECORDER, SUPERVISOR,  SAMPLE_LABEL, SAMPLE_TYPE, SAMPLE_MEDIUM, MAX_TEMP, ID_across, individual_ID, observation_ID, row_input_csv in samples_to_be_registered:
-        print(SAMPLE_LABEL)
         new_registration = o.new_object(
             type       = 'SAMPLE',
             space      = 'MATERIALS',
@@ -335,42 +327,9 @@ def register_SAMPLE(data, input_csv):
         )
         new_registration.save()
 
-#def register_PHENOTYPE(data, input_csv):
-#    
-#    phenotype_data = get_data(o, None, ["PHENOTYPE"])
-#    phenotype_data = phenotype_data.dropna(subset=["phenotype_ID"])
-#    
-#    phenotypes_to_be_registered = set() 
-#
-#    for i, row in input_csv.iterrows():
-#        if row['WING_LENGTH'] != "":
-#            matching_phenotype = ((phenotype_data['WING_LENGTH'] == row['WING_LENGTH']) & 
-#                (phenotype_data['phenotype_ID'] == row['phenotype_ID'])) 
-#            if matching_phenotype.any():
-#                print('PHENOTYPE already_registered', row)
-#                input_csv.loc[i, 'phenotype_ID'] = phenotype_data.loc[matching_phenotype, 'phenotype_ID'].iloc[0]
-#            else:
-#                print('register PHENOTYPE')
-#                phenotypes_to_be_registered.add(tuple(row.to_list() + [i]))
-#    
-#    print('start registering')
-#    print(samples_to_be_registered)
-#    for RN,CR,MUSEUM_ID, UCM_ID, ALT_ID, Notes, SPECIES, DATE,NET, LONGITUDE, LATITUDE, COUNTRY, REGION, LOCATION, PERMIT, BLOOD_TAKEN, PHOTO_TAKEN, RINGER, RECORDER, SUPERVISOR,  SAMPLE_LABEL, SAMPLE_TYPE, SAMPLE_MEDIUM, MAX_TEMP, ID_across, individual_ID, observation_ID,  row_input_csv in samples_to_be_registered: 
-#                new_registration = o.new_object(
-#                    type       = 'PHENOTYPE',
-#                    space      = 'MATERIALS',
-#                    experiment = '/MATERIALS/PHENOTYPES/ALL_PHENOTYPES',
-#                    parents = [observation_ID],
-#                    props      = {'sample_label' : PHENOTYPE_LABEL,
-#                                  'sample_type' : PHENOTYPE_TYPE,
-#                                  'sample_medium' : PHENOTYPE_MEDIUM,
-#                                  'max_temp' : MAX_TEMP
-#                                  } 
-#                )
-#                new_registration.save()
-#
+######### Here the non-function part starts #########
 
-
+# This is the part for parsing the command-line input:
 
 if __name__ == '__main__':
     parser = ArgumentParser(description='OpenBIS Registrator')
@@ -391,89 +350,43 @@ if __name__ == '__main__':
         
     if args.net_to_coordinates_csv:
          reference = get_reference(args.net_to_coordinates_csv)
-   # data = get_data(o, args.species, args.tables.upper().split(','))
-    print('load input csv')
+
+    print('-------------------------------------------------------------')
+    print(' Load input csv file ')
+    print('-------------------------------------------------------------')
     input_csv = get_input(args.input_csv) # ask why I can't use `args.input_csv` directly here
-    #input_csv = get_input('sample_registration_test.csv') # ask why I can't use `args.input_csv` directly here
 
     # First load the database and export all IND entries.
-    print('load database')
+    print('-------------------------------------------------------------')
+    print(' Load openBIS database ')
+    print('-------------------------------------------------------------')
     o = Openbis(args.host, verify_certificates=False)
     o.login(args.username, password, save_token=True)
     data = get_data(o, None, ["INDIVIDUAL"])
     # Run `get_to_be_registered` to find out which IDs need to be registered newly.
-    print('start register IND function')
+    print('-------------------------------------------------------------')
+    print(' Start register IND function ')
     register_IND(data, input_csv)
+    print('-------------------------------------------------------------')
 
     # Load the database again to also include the newly registered IND entries.
-    print('load database again')
+    print('-------------------------------------------------------------')
+    print(' Reload database to retrieve newly registered INDs ')
+    print('-------------------------------------------------------------')
     o = Openbis(args.host, verify_certificates=False)
     o.login(args.username, password, save_token=True)
     data = get_data(o, None, ["INDIVIDUAL"])
 
-    print('start register OBS function')
+    print('-------------------------------------------------------------')
+    print(' Start register OBS function ')
     register_OBS(data, input_csv)
+    print('-------------------------------------------------------------')
 
 #    input_csv.to_csv(os.path.splitext(args.input_csv)[0] + '.with_IDs.csv')
+    print('-------------------------------------------------------------')
+    print(' Start register SAMPLE function ')
     register_SAMPLE(data, input_csv)
+    print('-------------------------------------------------------------')
  # Now the parts for the registration of new individuals
 
-
-#
-#
-#    
-#
-#
-## Read the csv file that contains the entries that need to be newly registered. 'dtype = str()' makes
-## sure that all values are read as strings (as opposed to float for example). the fillna in the next 
-## line takes care of the CSV-specific NAs, and there's also an 'ID_across' variable added
-#input = pd.read_csv('full_registration_test_2025-12-11.csv', dtype = str)[['RINGNUMBER', 'COLOR_RING', 'MUSEUM_ID', 'ALT_ID', 'UCM_ID', 'SPECIES']]
-#input = input.fillna('')
-#input['ID_across'] = input.apply(lambda x: "_".join([x["COLOR_RING"],x["MUSEUM_ID"],x["ALT_ID"],x["UCM_ID"]]), 1)
-#
-## Initiate a set (contains only unique elements) that will be filled with entries from the input that
-## will be newly registered in openBIS
-#to_be_registered = set()
-#
-## This loop now goes through every line of the input csv and first checks whether
-## there's a ring number present (ideal case, as it is uniquely identifiable) and if
-## not, whether any of the other properties appear already among the registered individuals.
-## If that is the case, a warning is given. 
-#for i, row in input.iterrows():
-#    if row['RINGNUMBER']:
-#        if row['RINGNUMBER'] not in data['RINGNUMBER'].values:
-#            to_be_registered.add(tuple(row.to_list()))
-#    else:
-#        if row['ID_across'] in data['ID_across'].values:
-#            print('ACHTUNG', row)
-#        else:
-#            if row['COLOR_RING'] and row['COLOR_RING'] in data['COLOR_RING'].values:
-#                print('ACHTUNG', row)
-#            elif row['MUSEUM_ID'] and  row['MUSEUM_ID'] in data['MUSEUM_ID'].values:
-#                print('ACHTUNG', row)
-#            elif row['ALT_ID'] and row['ALT_ID'] in data['ALT_ID'].values:
-#                print('ACHTUNG', row)
-#            elif row['UCM_ID'] and row['UCM_ID'] in data['UCM_ID'].values:
-#                print('ACHTUNG', row)
-#            else:
-#                to_be_registered.add(tuple(row.to_list()))
-#                
-## Once the input is checked for entries that have already been registered in 
-## openbis, new objects can be registered:
-#for RN,CR,MUSEUM_ID, ALT_ID, UCM_ID, SPECIES,_ in to_be_registered:   
-#            new_registration = o.new_object(
-#                type       = 'INDIVIDUAL',
-#                space      = 'MATERIALS',
-#                experiment = '/MATERIALS/INDIVIDUALS/INDIVIDUALS_ALL',
-#                props      = {'ringnumber' : RN,
-#                              'color_ring' : CR, 
-#                               'museum_id' : MUSEUM_ID,
-#                                'ucm_id' : UCM_ID,
-#                                 'species': SPECIES,
-#                                  'alt_id': ALT_ID }
-#            )
-#            new_registration.save()
-#
-#
-#    data = get_data(o, args.species, args.tables.upper().split(','))
-#   
+ 
