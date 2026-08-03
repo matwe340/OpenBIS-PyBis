@@ -1,7 +1,0 @@
-name: pybis 
-channels:                                                                                                                                                                                                   
-  - bioconda                                                                                                                                                                                                
-  - conda-forge                                                                                                                                                                                             
-dependencies:                                                                                                                                                                                               
-  - pybis                                                                                                                                                                                                   
-  - jupyter 
