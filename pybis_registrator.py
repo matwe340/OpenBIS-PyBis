@@ -38,6 +38,26 @@ CHILDREN_LIST = {o: _children_list(o) for o in OBJECT_TYPES}
 def _id_across_from_row(row: pd.Series) -> str:
     return "_".join([str(row[column]) for column in ID_ACROSS_COLUMNS])
 
+def _resolve_coordinates(row: pd.Series, geocode_cache: "dict[str, tuple[str, str] | None] | None" = None):
+    latitude = row['LATITUDE']
+    longitude = row['LONGITUDE']
+    if latitude != '' and longitude != '':
+        return latitude, longitude, None
+
+    location_query = f"{row['LOCATION']},{row['REGION']},{row['COUNTRY']}"
+    if geocode_cache is not None and location_query in geocode_cache:
+        geocoded_location = geocode_cache[location_query]
+    else:
+        time.sleep(2)
+        geocoded_location = geolocator.geocode(location_query, timeout=10)
+        if geocode_cache is not None:
+            geocode_cache[location_query] = geocoded_location
+
+    if geocoded_location is None:
+        return None, None, f"Unable to geocode location '{location_query}'"
+
+    return str(geocoded_location.latitude), str(geocoded_location.longitude), None
+
 def get_props(o: Openbis, type: str) -> list[str]:
     """Get the property types for a given object type in OpenBIS.
 
@@ -168,7 +188,9 @@ def get_input(input_csv_name, reference=None):
     return input_csv 
 
 # Find out which entries of the csv need to be newly registered
-def register_IND(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame):
+def register_IND(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame, dry_run: bool = False, errors: "list[tuple[int, str, str]] | None" = None):
+    if 'individual_ID' not in input_csv.columns:
+        input_csv['individual_ID'] = ''
 
     # Subset input csv file so that it only contains RN, CR, ALT_ID, MUSEUM_ID, UCM_ID, and species
 
@@ -200,13 +222,29 @@ def register_IND(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame):
                 input_csv.loc[input_csv['ID_across']==row['ID_across'], 'individual_ID'] = data.loc[data['ID_across']== row['ID_across'], 'individual_ID'].iloc[0]
             else:
                 if row['COLOR_RING'] and row['COLOR_RING'] in data['COLOR_RING'].values:
-                    print('CR already registered', row['COLOR_RING'])
+                    message = f"COLOR_RING already registered: {row['COLOR_RING']}"
+                    if errors is not None:
+                        errors.append((i, 'IND', message))
+                    else:
+                        raise RuntimeError(f"Cannot register IND for row {i}: {message}")
                 elif row['MUSEUM_ID'] and  row['MUSEUM_ID'] in data['MUSEUM_ID'].values:
-                    print('Museum_ID already registered', row['MUSEUM_ID'])
+                    message = f"MUSEUM_ID already registered: {row['MUSEUM_ID']}"
+                    if errors is not None:
+                        errors.append((i, 'IND', message))
+                    else:
+                        raise RuntimeError(f"Cannot register IND for row {i}: {message}")
                 elif row['ALT_ID'] and row['ALT_ID'] in data['ALT_ID'].values:
-                    print('ALT_ID already registered', row['ALT_ID'])
+                    message = f"ALT_ID already registered: {row['ALT_ID']}"
+                    if errors is not None:
+                        errors.append((i, 'IND', message))
+                    else:
+                        raise RuntimeError(f"Cannot register IND for row {i}: {message}")
                 elif row['UCM_ID'] and row['UCM_ID'] in data['UCM_ID'].values:
-                    print('UCM_ID already registered', row['UCM_ID'])
+                    message = f"UCM_ID already registered: {row['UCM_ID']}"
+                    if errors is not None:
+                        errors.append((i, 'IND', message))
+                    else:
+                        raise RuntimeError(f"Cannot register IND for row {i}: {message}")
                 else:
                     IND_to_be_registered.add((row['RINGNUMBER'], row['COLOR_RING'], row['MUSEUM_ID'], row['ALT_ID'], row['UCM_ID'], row['Notes'], row['SPECIES'], row['ID_across']))
 
@@ -224,26 +262,31 @@ def register_IND(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame):
         print(' Nothing to be registered: ')
 
 
-    for RN,CR,MUSEUM_ID, ALT_ID, UCM_ID, Notes, SPECIES, ID_across in IND_to_be_registered:   
-                new_registration = o.new_object(
-                    type       = 'INDIVIDUAL',
-                    space      = 'MATERIALS',
-                    experiment = '/MATERIALS/INDIVIDUALS/INDIVIDUALS_ALL',
-                    props      = {'ringnumber' : RN,
-                                  'color_ring' : CR, 
-                                   'museum_id' : MUSEUM_ID,
-                                    'ucm_id' : UCM_ID,
-                                     'species': SPECIES,
-                                      'alt_id': ALT_ID }
-                )
-                new_registration.save()
-                if RN != "":
-                    input_csv.loc[input_csv['RINGNUMBER']==RN, 'individual_ID'] = new_registration.identifier
+    for registration_index, (RN,CR,MUSEUM_ID, ALT_ID, UCM_ID, Notes, SPECIES, ID_across) in enumerate(IND_to_be_registered, start=1):   
+                new_identifier = None
+                if not dry_run:
+                    new_registration = o.new_object(
+                        type       = 'INDIVIDUAL',
+                        space      = 'MATERIALS',
+                        experiment = '/MATERIALS/INDIVIDUALS/INDIVIDUALS_ALL',
+                        props      = {'ringnumber' : RN,
+                                      'color_ring' : CR, 
+                                       'museum_id' : MUSEUM_ID,
+                                        'ucm_id' : UCM_ID,
+                                         'species': SPECIES,
+                                          'alt_id': ALT_ID }
+                    )
+                    new_registration.save()
+                    new_identifier = new_registration.identifier
                 else:
-                    input_csv.loc[input_csv['ID_across']==ID_across, 'individual_ID'] = new_registration.identifier 
+                    new_identifier = f"DRYRUN_INDIVIDUAL_{registration_index}"
+                if RN != "":
+                    input_csv.loc[input_csv['RINGNUMBER']==RN, 'individual_ID'] = new_identifier
+                else:
+                    input_csv.loc[input_csv['ID_across']==ID_across, 'individual_ID'] = new_identifier 
 
 # Function to find the correct IND entries to be assigned and register OBS entries
-def register_OBS(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame):
+def register_OBS(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame, dry_run: bool = False, errors: "list[tuple[int, str, str]] | None" = None, geocode_cache=None):
     OBS_data = get_data(o, None, ["OBSERVATION"])
     OBS_data = OBS_data.dropna(subset=["observation_ID"]) 
     
@@ -252,10 +295,11 @@ def register_OBS(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame):
 
     for i, row in input_csv.iterrows():
         if not row['individual_ID']:
-            print('-------------------------------------------------------------')
-            print(f" Skipping OBS registration for row {i}: no individual_ID available.")
-            print('-------------------------------------------------------------')
-            continue
+            message = "No individual_ID available"
+            if errors is not None:
+                errors.append((i, 'OBS', message))
+                continue
+            raise RuntimeError(f"Cannot register OBS for row {i}: {message}")
 
         matching_obs = ((OBS_data['DATE'] == row['DATE']) & 
             (OBS_data['YEAR'] == row['YEAR']) & 
@@ -269,23 +313,14 @@ def register_OBS(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame):
             input_csv.loc[i, 'observation_ID'] = OBS_data.loc[matching_obs, 'observation_ID'].iloc[0]
         else:
             print(' new OBS registration: ')
-            if row['LATITUDE'] == '' or row['LONGITUDE'] == '': # if decimal LAT/LONG coordinates are missing, use the geopy package to derive from location info
-                time.sleep(2) 
-                location = row['LOCATION']
-                location = location + ',' + row['REGION'] + ',' + row['COUNTRY']
-                location = geolocator.geocode(location, timeout=10)
-                if location is None:
-                    print('-------------------------------------------------------------')
-                    print(f" Unable to geocode location for row {i}, skipping OBS registration.")
-                    print('-------------------------------------------------------------')
+            LATITUDE, LONGITUDE, coordinate_error = _resolve_coordinates(row, geocode_cache=geocode_cache)
+            if coordinate_error:
+                if errors is not None:
+                    errors.append((i, 'OBS', coordinate_error))
                     continue
-                LATITUDE = str(location.latitude)
-                LONGITUDE = str(location.longitude)
-                parent = row['individual_ID']
-                OBS_to_be_registered.add((row['DATE'],row['YEAR'], row['MONTH'], row['NET'], row['LOCATION'],row['REGION'],row['COUNTRY'], row['PERMIT'], row['BLOOD_TAKEN'], row['PHOTO_TAKEN'], row['RINGER'], row['RECORDER'], row['SUPERVISOR'], LATITUDE, LONGITUDE, row['ID_across'], parent, '', i))
-            else:
-                parent = row['individual_ID']
-                OBS_to_be_registered.add((row['DATE'],row['YEAR'], row['MONTH'], row['NET'], row['LOCATION'],row['REGION'],row['COUNTRY'], row['PERMIT'], row['BLOOD_TAKEN'], row['PHOTO_TAKEN'], row['RINGER'], row['RECORDER'], row['SUPERVISOR'], row['LATITUDE'], row['LONGITUDE'], row['ID_across'], parent, '', i))
+                raise RuntimeError(f"Cannot register OBS for row {i}: {coordinate_error}")
+            parent = row['individual_ID']
+            OBS_to_be_registered.add((row['DATE'],row['YEAR'], row['MONTH'], row['NET'], row['LOCATION'],row['REGION'],row['COUNTRY'], row['PERMIT'], row['BLOOD_TAKEN'], row['PHOTO_TAKEN'], row['RINGER'], row['RECORDER'], row['SUPERVISOR'], LATITUDE, LONGITUDE, row['ID_across'], parent, '', i))
     if len(OBS_to_be_registered) != 0:
         print('-------------------------------------------------------------')
         print(f' Number of new OBS entries to be registered: {len(OBS_to_be_registered)}')
@@ -302,33 +337,36 @@ def register_OBS(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame):
                      YEAR = int(float(YEAR))
                 if MONTH !="":
                      MONTH = int(float(MONTH))
-                new_registration = o.new_object(
-                    type       = 'OBSERVATION',
-                    space      = 'MATERIALS',
-                    experiment = '/MATERIALS/OBSERVATIONS/OBSERVATIONS_EXP_1',
-                    parents = [parent],
-                    props      = {'date' : DATE,
-                                  'year' : YEAR,
-                                  'month' : MONTH,
-                                  'net' : NET,
-                                  'longitude' : LONGITUDE,
-                                  'latitude' : LATITUDE,
-                                  'country' : COUNTRY,
-                                  'region' : REGION,
-                                  'location' : LOCATION,
-                                  'permit' : PERMIT,
-                                  'blood_taken' : BLOOD_TAKEN,
-                                  'photo_taken' : PHOTO_TAKEN,
-                                  'ringer' : RINGER,
-                                  'recorder' : RECORDER,
-                                  'supervisor' : SUPERVISOR }
-                )
-                new_registration.save()
-                input_csv.loc[row_input_csv, 'observation_ID'] = new_registration.identifier
+                if not dry_run:
+                    new_registration = o.new_object(
+                        type       = 'OBSERVATION',
+                        space      = 'MATERIALS',
+                        experiment = '/MATERIALS/OBSERVATIONS/OBSERVATIONS_EXP_1',
+                        parents = [parent],
+                        props      = {'date' : DATE,
+                                      'year' : YEAR,
+                                      'month' : MONTH,
+                                      'net' : NET,
+                                      'longitude' : LONGITUDE,
+                                      'latitude' : LATITUDE,
+                                      'country' : COUNTRY,
+                                      'region' : REGION,
+                                      'location' : LOCATION,
+                                      'permit' : PERMIT,
+                                      'blood_taken' : BLOOD_TAKEN,
+                                      'photo_taken' : PHOTO_TAKEN,
+                                      'ringer' : RINGER,
+                                      'recorder' : RECORDER,
+                                      'supervisor' : SUPERVISOR }
+                    )
+                    new_registration.save()
+                    input_csv.loc[row_input_csv, 'observation_ID'] = new_registration.identifier
+                else:
+                    input_csv.loc[row_input_csv, 'observation_ID'] = f'DRYRUN_OBSERVATION_{row_input_csv}'
 
 # Function to register new samples and link them with the correct OBS IDs as parents
 
-def register_SAMPLE(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame):
+def register_SAMPLE(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame, dry_run: bool = False, errors: "list[tuple[int, str, str]] | None" = None):
 
     sample_data = get_data(o, None, ["SAMPLE"])
     sample_data = sample_data.dropna(subset=["sample_ID"])
@@ -338,8 +376,11 @@ def register_SAMPLE(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame):
     for i, row in input_csv.iterrows():
         if row['SAMPLE_LABEL'] != "":
             if not row['observation_ID']:
-                print(f" Skipping SAMPLE registration for row {i}: no observation_ID available.")
-                continue
+                message = "No observation_ID available"
+                if errors is not None:
+                    errors.append((i, 'SAMPLE', message))
+                    continue
+                raise RuntimeError(f"Cannot register SAMPLE for row {i}: {message}")
             matching_sample = ((sample_data['DATE'] == row['DATE']) & 
                 (sample_data['YEAR'] == row['YEAR']) & 
                 (sample_data['MONTH'] == row['MONTH']) & 
@@ -359,19 +400,22 @@ def register_SAMPLE(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame):
     print('-------------------------------------------------------------')
 
     for RN,CR,MUSEUM_ID, UCM_ID, ALT_ID, Notes, SPECIES, DATE,YEAR,MONTH,NET, LONGITUDE, LATITUDE, COUNTRY, REGION, LOCATION, PERMIT, BLOOD_TAKEN, PHOTO_TAKEN, RINGER, RECORDER, SUPERVISOR,  SAMPLE_LABEL, SAMPLE_TYPE, SAMPLE_MEDIUM, MAX_TEMP, ID_across, individual_ID, observation_ID, row_input_csv in samples_to_be_registered:
-        new_registration = o.new_object(
-            type       = 'SAMPLE',
-            space      = 'MATERIALS',
-            experiment = '/MATERIALS/SAMPLES/ALL_SAMPLES',
-            parents = [observation_ID],
-            props      = {'sample_label' : SAMPLE_LABEL,
-                          'sample_type' : SAMPLE_TYPE,
-                          'sample_medium' : SAMPLE_MEDIUM,
-                          'max_temp' : MAX_TEMP
-                          } 
-        )
-        new_registration.save()
-        input_csv.loc[row_input_csv, 'sample_ID'] = new_registration.identifier
+        if not dry_run:
+            new_registration = o.new_object(
+                type       = 'SAMPLE',
+                space      = 'MATERIALS',
+                experiment = '/MATERIALS/SAMPLES/ALL_SAMPLES',
+                parents = [observation_ID],
+                props      = {'sample_label' : SAMPLE_LABEL,
+                              'sample_type' : SAMPLE_TYPE,
+                              'sample_medium' : SAMPLE_MEDIUM,
+                              'max_temp' : MAX_TEMP
+                              } 
+            )
+            new_registration.save()
+            input_csv.loc[row_input_csv, 'sample_ID'] = new_registration.identifier
+        else:
+            input_csv.loc[row_input_csv, 'sample_ID'] = f'DRYRUN_SAMPLE_{row_input_csv}'
 
 ######### Here the non-function part starts #########
 
@@ -410,6 +454,24 @@ if __name__ == '__main__':
     o = Openbis(args.host, verify_certificates=False)
     o.login(args.username, password, save_token=True)
     data = get_data(o, None, ["INDIVIDUAL"])
+
+    print('-------------------------------------------------------------')
+    print(' Run preflight validation ')
+    print('-------------------------------------------------------------')
+    preflight_input_csv = input_csv.copy()
+    preflight_errors = []
+    geocode_cache = {}
+    register_IND(o, data, preflight_input_csv, dry_run=True, errors=preflight_errors)
+    register_OBS(o, data, preflight_input_csv, dry_run=True, errors=preflight_errors, geocode_cache=geocode_cache)
+    register_SAMPLE(o, data, preflight_input_csv, dry_run=True, errors=preflight_errors)
+    if preflight_errors:
+        print('-------------------------------------------------------------')
+        print(' Preflight failed. No data was uploaded.')
+        for row_index, stage, message in preflight_errors:
+            print(f' Row {row_index}: [{stage}] {message}')
+        print('-------------------------------------------------------------')
+        raise ValueError(f"Preflight failed with {len(preflight_errors)} error(s).")
+
     # Run `get_to_be_registered` to find out which IDs need to be registered newly.
     print('-------------------------------------------------------------')
     print(' Start register IND function ')
@@ -426,7 +488,7 @@ if __name__ == '__main__':
 
     print('-------------------------------------------------------------')
     print(' Start register OBS function ')
-    register_OBS(o, data, input_csv)
+    register_OBS(o, data, input_csv, geocode_cache=geocode_cache)
     print('-------------------------------------------------------------')
 
 #    input_csv.to_csv(os.path.splitext(args.input_csv)[0] + '.with_IDs.csv')
