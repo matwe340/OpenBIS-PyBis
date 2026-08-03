@@ -1,10 +1,9 @@
 from argparse import ArgumentParser
 from pybis import Openbis
 import pandas as pd
-import numpy as np
 import time
-import os
 from geopy.geocoders import Nominatim
+
 geolocator = Nominatim(user_agent="https://ifv-vogelwarte.de/institut") # set a user aget for the geolocation query
 
 
@@ -24,12 +23,20 @@ PARENTS = {
 
 # Children of each object type, this is created automatically from PARENTS
 CHILDREN = {p: [o for o in OBJECT_TYPES if PARENTS[o] == p] for p in OBJECT_TYPES}
+ID_ACROSS_COLUMNS = ['COLOR_RING', 'MUSEUM_ID', 'ALT_ID', 'UCM_ID']
 
 # For checking whether an object type needs to be loaded, we need a list of all descendants of an object type.
 def _children_list(obj):
     children = CHILDREN[obj]
-    return children + [_children_list(c) for c in children]
+    descendants = []
+    for child in children:
+        descendants.append(child)
+        descendants.extend(_children_list(child))
+    return descendants
 CHILDREN_LIST = {o: _children_list(o) for o in OBJECT_TYPES}
+
+def _id_across_from_row(row: pd.Series) -> str:
+    return "_".join([str(row[column]) for column in ID_ACROSS_COLUMNS])
 
 def get_props(o: Openbis, type: str) -> list[str]:
     """Get the property types for a given object type in OpenBIS.
@@ -45,7 +52,7 @@ def get_props(o: Openbis, type: str) -> list[str]:
     props = props[props['plugin'] == '']
     return props['code'].to_list()
 
-def join_data(existing_data: pd.DataFrame, object_type: str, properties: list[str], tables: list[str]) -> pd.DataFrame:
+def join_data(o: Openbis, existing_data: pd.DataFrame, object_type: str, properties: list[str], tables: list[str]) -> pd.DataFrame:
     """Join additional data to the existing data.
 
     This function checks whether the specified object type needs to be loaded based on the provided tables.
@@ -64,16 +71,18 @@ def join_data(existing_data: pd.DataFrame, object_type: str, properties: list[st
         pd.DataFrame: The existing data with the new data joined on the specified object type.
     """
     # Check if the object type is in the list of tables or if any of its children are in the list
-    if object_type in tables or any([t in CHILDREN_LIST[object_type] for t in tables]):
+    if object_type in tables or any(t in CHILDREN_LIST[object_type] for t in tables):
         # Load the data with the specified properties and parents
         obj_data: "pd.DataFrame" = o.get_objects(type=object_type, attrs=['parents'], props=properties).df
         # subset to only the relevant columns
         obj_data = obj_data[['identifier', 'parents'] + properties]
+        if obj_data.empty:
+            return existing_data
         # Check if the all objects have a single parent
-        num_parents = obj_data['parents'].apply(lambda x: len(x) != 1)
+        num_parents = obj_data['parents'].apply(lambda x: not isinstance(x, list) or len(x) != 1)
         if num_parents.any():
             offending_objects = obj_data.loc[num_parents, 'identifier'].to_list()
-            offending_objects_string = '\n'.join(['  ' + identifier in offending_objects])
+            offending_objects_string = '\n'.join(['  ' + identifier for identifier in offending_objects])
             raise ValueError(f"Some {object_type.lower()}s have multiple or no parents. Offending objects: \n{offending_objects_string}")
         
         # Select the single parent for each object
@@ -87,6 +96,7 @@ def join_data(existing_data: pd.DataFrame, object_type: str, properties: list[st
     return existing_data
 
 def get_data(o: Openbis, species: "str | list[str]", tables: "list[str]"):
+    tables = [table.upper() for table in tables]
     # Allow 'STORAGE' for 'STORAGE_POSITION
     if 'STORAGE' in tables:
         tables.remove('STORAGE')
@@ -107,35 +117,58 @@ def get_data(o: Openbis, species: "str | list[str]", tables: "list[str]"):
 
     # Load all additional data
     for object_type in OBJECT_TYPES[1:]:
-        data = join_data(data, object_type, props[object_type], tables)
+        data = join_data(o, data, object_type, props[object_type], tables)
     
-    data['ID_across'] = data.apply(lambda x: "_".join([x["COLOR_RING"],x["MUSEUM_ID"],x["ALT_ID"],x["UCM_ID"]]), 1)
+    for column in ID_ACROSS_COLUMNS:
+        if column not in data.columns:
+            data[column] = ''
+    data[ID_ACROSS_COLUMNS] = data[ID_ACROSS_COLUMNS].fillna('').astype(str)
+    data['ID_across'] = data.apply(_id_across_from_row, axis=1)
     return data
 
 # Function to read the csv file that contains the tranlation from net number to coordinates.
 def get_reference(reference_name):
-    reference = pd.read_csv(reference_name, dtype = str)[['NET', 'LATITUDE', 'LONGITUDE']]
+    reference = pd.read_csv(reference_name, dtype = str)
+    required_columns = ['NET', 'LATITUDE', 'LONGITUDE']
+    missing_columns = [column for column in required_columns if column not in reference.columns]
+    if missing_columns:
+        raise ValueError(f"Reference file is missing required columns: {', '.join(missing_columns)}")
+    reference = reference[required_columns].fillna('')
     return reference
 
 # Function to read in the csv file that contains info about IND and OBS entries
-def get_input(input_csv_name):
+def get_input(input_csv_name, reference=None):
+    required_columns = ['RINGNUMBER', 'COLOR_RING', 'MUSEUM_ID', 'ALT_ID', 'UCM_ID', 'Notes', 'SPECIES',
+                        'DATE', 'YEAR', 'MONTH', 'NET', 'LONGITUDE', 'LATITUDE', 'COUNTRY', 'REGION',
+                        'LOCATION', 'PERMIT', 'BLOOD_TAKEN', 'PHOTO_TAKEN', 'RINGER', 'RECORDER',
+                        'SUPERVISOR', 'SAMPLE_LABEL', 'SAMPLE_TYPE', 'SAMPLE_MEDIUM', 'MAX_TEMP']
     # Read the csv file that contains the entries that need to be newly registered. 'dtype = str()' makes
     # sure that all values are read as strings (as opposed to float for example). the fillna in the next 
     # line takes care of the CSV-specific NAs, and there's also an 'ID_across' variable added
-    input_csv = pd.read_csv(input_csv_name, dtype = str)[['RINGNUMBER', 'COLOR_RING', 'MUSEUM_ID', 'ALT_ID', 'UCM_ID', 'Notes', 'SPECIES', # variables required for INDIVIDUAL registration 
-                                                          'DATE','YEAR', 'MONTH', 'NET', 'LONGITUDE', 'LATITUDE', 'COUNTRY', 'REGION', 'LOCATION', 'PERMIT', 'BLOOD_TAKEN', 'PHOTO_TAKEN', 'RINGER', 'RECORDER', 'SUPERVISOR' , # variables required for OBSERVATION registration 
-                                                          'SAMPLE_LABEL', 'SAMPLE_TYPE', 'SAMPLE_MEDIUM', 'MAX_TEMP']] # variables required for SAMPLE registration
+    input_csv = pd.read_csv(input_csv_name, dtype = str)
+    missing_columns = [column for column in required_columns if column not in input_csv.columns]
+    if missing_columns:
+        raise ValueError(f"Input file is missing required columns: {', '.join(missing_columns)}")
+    input_csv = input_csv[required_columns]
     input_csv = input_csv.fillna('')
-    input_csv['ID_across'] = input_csv.apply(lambda x: "_".join([x["COLOR_RING"],x["MUSEUM_ID"],x["ALT_ID"],x["UCM_ID"]]), 1)
+    input_csv['ID_across'] = input_csv.apply(_id_across_from_row, axis=1)
 
-    if args.net_to_coordinates_csv != "":
-        for i, row in input_csv.iterrows():
-            input_csv.loc[i, 'LONGITUDE'] = reference.loc[reference['NET']== row['NET'], 'LONGITUDE'].iloc[0]
-            input_csv.loc[i, 'LATITUDE'] = reference.loc[reference['NET']== row['NET'], 'LATITUDE'].iloc[0]
+    if reference is not None:
+        reference_by_net = reference.drop_duplicates(subset=['NET']).set_index('NET')
+        has_net = input_csv['NET'].str.strip() != ''
+        mapped_longitude = input_csv['NET'].map(reference_by_net['LONGITUDE'])
+        mapped_latitude = input_csv['NET'].map(reference_by_net['LATITUDE'])
+
+        missing_nets = sorted(set(input_csv.loc[has_net & (mapped_longitude.isna() | mapped_latitude.isna()), 'NET']))
+        if missing_nets:
+            raise ValueError(f"No net-to-coordinate mapping found for NET values: {', '.join(missing_nets)}")
+
+        input_csv.loc[has_net, 'LONGITUDE'] = mapped_longitude[has_net]
+        input_csv.loc[has_net, 'LATITUDE'] = mapped_latitude[has_net]
     return input_csv 
 
 # Find out which entries of the csv need to be newly registered
-def register_IND(data, input_csv):
+def register_IND(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame):
 
     # Subset input csv file so that it only contains RN, CR, ALT_ID, MUSEUM_ID, UCM_ID, and species
 
@@ -211,7 +244,7 @@ def register_IND(data, input_csv):
                     input_csv.loc[input_csv['ID_across']==ID_across, 'individual_ID'] = new_registration.identifier 
 
 # Function to find the correct IND entries to be assigned and register OBS entries
-def register_OBS(data, input_csv):
+def register_OBS(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame):
     OBS_data = get_data(o, None, ["OBSERVATION"])
     OBS_data = OBS_data.dropna(subset=["observation_ID"]) 
     
@@ -219,6 +252,12 @@ def register_OBS(data, input_csv):
     input_csv['observation_ID'] = '' # add a column to the input csv that denotes OBS ID
 
     for i, row in input_csv.iterrows():
+        if not row['individual_ID']:
+            print('-------------------------------------------------------------')
+            print(f" Skipping OBS registration for row {i}: no individual_ID available.")
+            print('-------------------------------------------------------------')
+            continue
+
         matching_obs = ((OBS_data['DATE'] == row['DATE']) & 
             (OBS_data['YEAR'] == row['YEAR']) & 
             (OBS_data['MONTH'] == row['MONTH']) & 
@@ -231,18 +270,23 @@ def register_OBS(data, input_csv):
             input_csv.loc[i, 'observation_ID'] = OBS_data.loc[matching_obs, 'observation_ID'].iloc[0]
         else:
             print(' new OBS registration: ')
-            if row['LATITUDE'] == '': # if decimal LAT/LONG coordinates are missing, use the geopy package to derive from location info
+            if row['LATITUDE'] == '' or row['LONGITUDE'] == '': # if decimal LAT/LONG coordinates are missing, use the geopy package to derive from location info
                 time.sleep(2) 
                 location = row['LOCATION']
                 location = location + ',' + row['REGION'] + ',' + row['COUNTRY']
-                location = geolocator.geocode(location)
+                location = geolocator.geocode(location, timeout=10)
+                if location is None:
+                    print('-------------------------------------------------------------')
+                    print(f" Unable to geocode location for row {i}, skipping OBS registration.")
+                    print('-------------------------------------------------------------')
+                    continue
                 LATITUDE = str(location.latitude)
                 LONGITUDE = str(location.longitude)
-                row['parent']=row['individual_ID']
-                OBS_to_be_registered.add((row['DATE'],row['YEAR'], row['MONTH'], row['NET'], row['LOCATION'],row['REGION'],row['COUNTRY'], row['PERMIT'], row['BLOOD_TAKEN'], row['PHOTO_TAKEN'], row['RINGER'], row['RECORDER'], row['SUPERVISOR'], LATITUDE, LONGITUDE, row['ID_across'], row['parent'], '', i))
+                parent = row['individual_ID']
+                OBS_to_be_registered.add((row['DATE'],row['YEAR'], row['MONTH'], row['NET'], row['LOCATION'],row['REGION'],row['COUNTRY'], row['PERMIT'], row['BLOOD_TAKEN'], row['PHOTO_TAKEN'], row['RINGER'], row['RECORDER'], row['SUPERVISOR'], LATITUDE, LONGITUDE, row['ID_across'], parent, '', i))
             else:
-                row['parent']=row['individual_ID']
-                OBS_to_be_registered.add((row['DATE'],row['YEAR'], row['MONTH'], row['NET'], row['LOCATION'],row['REGION'],row['COUNTRY'], row['PERMIT'], row['BLOOD_TAKEN'], row['PHOTO_TAKEN'], row['RINGER'], row['RECORDER'], row['SUPERVISOR'], row['LATITUDE'], row['LONGITUDE'], row['ID_across'], row['parent'], '', i))
+                parent = row['individual_ID']
+                OBS_to_be_registered.add((row['DATE'],row['YEAR'], row['MONTH'], row['NET'], row['LOCATION'],row['REGION'],row['COUNTRY'], row['PERMIT'], row['BLOOD_TAKEN'], row['PHOTO_TAKEN'], row['RINGER'], row['RECORDER'], row['SUPERVISOR'], row['LATITUDE'], row['LONGITUDE'], row['ID_across'], parent, '', i))
     if len(OBS_to_be_registered) != 0:
         print('-------------------------------------------------------------')
         print(' This is the set of new OBS entries to be registered: ')
@@ -257,9 +301,9 @@ def register_OBS(data, input_csv):
 
     for DATE, YEAR, MONTH, NET, LOCATION, REGION, COUNTRY, PERMIT, BLOOD_TAKEN, PHOTO_TAKEN, RINGER, RECORDER, SUPERVISOR, LATITUDE, LONGITUDE  , ID_across, parent, _,  row_input_csv in OBS_to_be_registered: 
                 if YEAR !="":
-                     YEAR = int(YEAR)
+                     YEAR = int(float(YEAR))
                 if MONTH !="":
-                     MONTH = int(MONTH)
+                     MONTH = int(float(MONTH))
                 new_registration = o.new_object(
                     type       = 'OBSERVATION',
                     space      = 'MATERIALS',
@@ -286,7 +330,7 @@ def register_OBS(data, input_csv):
 
 # Function to register new samples and link them with the correct OBS IDs as parents
 
-def register_SAMPLE(data, input_csv):
+def register_SAMPLE(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame):
 
     sample_data = get_data(o, None, ["SAMPLE"])
     sample_data = sample_data.dropna(subset=["sample_ID"])
@@ -295,6 +339,9 @@ def register_SAMPLE(data, input_csv):
 
     for i, row in input_csv.iterrows():
         if row['SAMPLE_LABEL'] != "":
+            if not row['observation_ID']:
+                print(f" Skipping SAMPLE registration for row {i}: no observation_ID available.")
+                continue
             matching_sample = ((sample_data['DATE'] == row['DATE']) & 
                 (sample_data['YEAR'] == row['YEAR']) & 
                 (sample_data['MONTH'] == row['MONTH']) & 
@@ -326,6 +373,7 @@ def register_SAMPLE(data, input_csv):
                           } 
         )
         new_registration.save()
+        input_csv.loc[row_input_csv, 'sample_ID'] = new_registration.identifier
 
 ######### Here the non-function part starts #########
 
@@ -348,13 +396,14 @@ if __name__ == '__main__':
         import getpass
         password = getpass.getpass(prompt='Enter OpenBIS password: ')
         
+    reference = None
     if args.net_to_coordinates_csv:
          reference = get_reference(args.net_to_coordinates_csv)
 
     print('-------------------------------------------------------------')
     print(' Load input csv file ')
     print('-------------------------------------------------------------')
-    input_csv = get_input(args.input_csv) # ask why I can't use `args.input_csv` directly here
+    input_csv = get_input(args.input_csv, reference) # ask why I can't use `args.input_csv` directly here
 
     # First load the database and export all IND entries.
     print('-------------------------------------------------------------')
@@ -366,7 +415,7 @@ if __name__ == '__main__':
     # Run `get_to_be_registered` to find out which IDs need to be registered newly.
     print('-------------------------------------------------------------')
     print(' Start register IND function ')
-    register_IND(data, input_csv)
+    register_IND(o, data, input_csv)
     print('-------------------------------------------------------------')
 
     # Load the database again to also include the newly registered IND entries.
@@ -379,13 +428,13 @@ if __name__ == '__main__':
 
     print('-------------------------------------------------------------')
     print(' Start register OBS function ')
-    register_OBS(data, input_csv)
+    register_OBS(o, data, input_csv)
     print('-------------------------------------------------------------')
 
 #    input_csv.to_csv(os.path.splitext(args.input_csv)[0] + '.with_IDs.csv')
     print('-------------------------------------------------------------')
     print(' Start register SAMPLE function ')
-    register_SAMPLE(data, input_csv)
+    register_SAMPLE(o, data, input_csv)
     print('-------------------------------------------------------------')
  # Now the parts for the registration of new individuals
 
