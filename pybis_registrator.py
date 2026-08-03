@@ -215,8 +215,7 @@ def register_IND(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame):
     # openbis, new objects can be registeredu:
     if len(IND_to_be_registered) != 0:
         print('-------------------------------------------------------------')
-        print(' This is the set of individuals that will be registered: ')
-        print(IND_to_be_registered)
+        print(f' Number of individuals to be registered: {len(IND_to_be_registered)}')
         print(' IND registration starts here: ')
         print('-------------------------------------------------------------')
     else:
@@ -289,8 +288,7 @@ def register_OBS(o: Openbis, data: pd.DataFrame, input_csv: pd.DataFrame):
                 OBS_to_be_registered.add((row['DATE'],row['YEAR'], row['MONTH'], row['NET'], row['LOCATION'],row['REGION'],row['COUNTRY'], row['PERMIT'], row['BLOOD_TAKEN'], row['PHOTO_TAKEN'], row['RINGER'], row['RECORDER'], row['SUPERVISOR'], row['LATITUDE'], row['LONGITUDE'], row['ID_across'], parent, '', i))
     if len(OBS_to_be_registered) != 0:
         print('-------------------------------------------------------------')
-        print(' This is the set of new OBS entries to be registered: ')
-        print(OBS_to_be_registered)
+        print(f' Number of new OBS entries to be registered: {len(OBS_to_be_registered)}')
         print(' Start registering OBS ')
         print('-------------------------------------------------------------')
     else:
